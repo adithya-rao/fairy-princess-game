@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fairy Princess Rainbow Adventure!</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #ffe6f2;
+            font-family: 'Comic Sans MS', cursive, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: background-color 1s;
+        }
+        h1 {
+            color: #ff66b2;
+            text-shadow: 2px 2px #fff;
+            margin-top: 10px;
+        }
+        #game-container {
+            position: relative;
+            width: 800px; 
+            height: 500px;
+            background: linear-gradient(#87CEEB, #e0f7fa);
+            border: 4px solid #ff99cc;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0px 0px 20px rgba(255, 105, 180, 0.5);
+            transition: background 2s ease-in-out; 
+        }
+        canvas {
+            display: block;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .screen {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 15px;
+            text-align: center;
+            pointer-events: auto;
+            border: 3px solid #ff66b2;
+        }
+        button {
+            background-color: #ff99cc;
+            border: none;
+            padding: 10px 15px;
+            margin: 5px;
+            border-radius: 10px;
+            font-size: 16px;
+            cursor: pointer;
+            font-weight: bold;
+            color: white;
+            transition: 0.2s;
+        }
+        button:hover { background-color: #ff66b2; transform: scale(1.1); }
+        .controls-info {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #555;
+            background: white;
+            padding: 10px;
+            border-radius: 10px;
+            border: 2px dashed #ff99cc;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Fairy Princess Adventure! 🦄✨</h1>
+    
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        <div id="ui-layer">
+            <div id="menu-screen" class="screen">
+                <h2>Choose Your Princess!</h2>
+                <button onclick="startGame('Buttercup', '#FFD700', '#FFFF00', '#DAA520')">💛 Buttercup</button>
+                <button onclick="startGame('Sophia', '#FFD700', '#00008B', '#ADD8E6')">💖 Sophia</button>
+                <button onclick="startGame('Lilac', '#8B4513', '#C8A2C8', '#800080')">💜 Lilac</button><br>
+                <button onclick="startGame('Daffodil', '#CC3300', '#FFC0CB', '#FF4500')">🧡 Daffodil</button>
+                <button onclick="startGame('Magnolia', '#222222', '#FFFFFF', '#C0C0C0')">🤍 Magnolia</button>
+            </div>
+
+            <div id="game-over-screen" class="screen" style="display: none;">
+                <h2>Oh no! You lost all your lives!</h2>
+                <button onclick="resetGame()">Try Again!</button>
+            </div>
+
+            <div id="victory-screen" class="screen" style="display: none;">
+                <h2>🎉 YOU DID IT! 🎉</h2>
+                <p>You defeated the monster and caught the<br><b>Magic Rainbow Crystal! 💎</b></p>
+                <button onclick="resetGame()">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls-info">
+        <strong>How to play:</strong><br>
+        ⬅️ Left / ➡️ Right Arrow: Move forward and backward <br>
+        ⬆️ Up Arrow: Jump! Press again in the air to **DOUBLE JUMP!**
+    </div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let audioCtx;
+    let bgmIsPlaying = false;
+    let bgmNotes = [523.25, 659.25, 783.99, 1046.50, 783.99, 659.25]; 
+    let currentNote = 0;
+
+    let gameState = "menu"; // menu, playing, transition, gameover, victory
+    let level = 1;
+    let starsCollected = 0;
+    let frameCount = 0;
+    let gameSpeed = 4;
+    let transitionTimer = 0; // NEW: Timer for the 5-second break
+    
+    let princessName = "";
+    let pHair = "";
+    let pWings = "";
+    let pDress = "";
+    
+    const groundY = 420; 
+
+    let player = {
+        x: 100, 
+        y: groundY,
+        vy: 0, 
+        isJumping: false,
+        jumpsLeft: 2, 
+        moveLeft: false,
+        moveRight: false,
+        lives: 5,           
+        invincibleTimer: 0  
+    };
+
+    let objects = []; 
+    let bgStars = [];
+    let clouds = [];
+    
+    let bossDefeated = false;
+    let bossX = 700; 
+    let crystal = null;
+
+    function updateSky() {
+        const container = document.getElementById('game-container');
+        if (level === 1) {
+            container.style.background = "linear-gradient(#87CEEB, #e0f7fa)"; // Day
+        } else if (level === 2) {
+            container.style.background = "linear-gradient(#FF7E5F, #FEB47B)"; // Sunset
+        } else if (level === 3) {
+            container.style.background = "linear-gradient(#0B0B2A, #2B2B52)"; // Night
+        } else if (level === 4) {
+            container.style.background = "linear-gradient(#483D8B, #FFB6C1)"; // Twilight
+        } else if (level === 5) {
+            container.style.background = "linear-gradient(#191970, #4B0082)"; // Magical Midnight
+        }
+    }
+
+    function initAudio() {
+        if (!audioCtx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function playDing() {
+        if (!audioCtx) return;
+        let osc = audioCtx.createOscillator();
+        let gainNode = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1600, audioCtx.currentTime + 0.1);
+        gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+    }
+
+    function startBGM() {
+        bgmIsPlaying = true;
+        playNextBGMNote();
+    }
+
+    function playNextBGMNote() {
+        if (!bgmIsPlaying || (gameState !== "playing" && gameState !== "transition") || !audioCtx) return;
+        let osc = audioCtx.createOscillator();
+        let gainNode = audioCtx.createGain();
+        osc.type = 'triangle'; 
+        osc.frequency.setValueAtTime(bgmNotes[currentNote], audioCtx.currentTime);
+        gainNode.gain.setValueAtTime(0.03, audioCtx.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.5);
+        currentNote++;
+        if (currentNote >= bgmNotes.length) currentNote = 0;
+        setTimeout(playNextBGMNote, 350);
+    }
+
+    document.addEventListener("keydown", (e) => {
+        if (gameState !== "playing") return; // Lock controls during transition!
+        if (e.key === "ArrowLeft") player.moveLeft = true;
+        if (e.key === "ArrowRight") player.moveRight = true;
+        
+        if (e.key === "ArrowUp") {
+            if (player.jumpsLeft > 0) {
+                player.isJumping = true;
+                player.vy = -12; 
+                player.jumpsLeft--; 
+            }
+        }
+    });
+
+    document.addEventListener("keyup", (e) => {
+        if (e.key === "ArrowLeft") player.moveLeft = false;
+        if (e.key === "ArrowRight") player.moveRight = false;
+    });
+
+    function initBackground() {
+        bgStars = [];
+        for(let i=0; i<60; i++) {
+            bgStars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * (groundY - 50),
+                size: Math.random() * 2 + 0.5,
+                twinkleSpeed: Math.random() * 0.05 + 0.02,
+                alpha: Math.random() * Math.PI * 2 
+            });
+        }
+        clouds = [];
+        for(let i=0; i<6; i++) {
+            clouds.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * 150 + 40,
+                speed: Math.random() * 0.5 + 0.2,
+                scale: Math.random() * 0.4 + 0.4
+            });
+        }
+    }
+
+    function startGame(name, hair, wings, dress) {
+        initAudio(); 
+        princessName = name;
+        pHair = hair;
+        pWings = wings;
+        pDress = dress;
+        level = 1;
+        starsCollected = 0;
+        gameSpeed = 4;
+        player.x = 100;
+        player.y = groundY;
+        player.vy = 0;
+        player.isJumping = false;
+        player.jumpsLeft = 2; 
+        player.lives = 5; 
+        player.invincibleTimer = 0; 
+        objects = [];
+        bossDefeated = false;
+        crystal = null;
+        transitionTimer = 0;
+        
+        initBackground();
+        updateSky(); 
+        
+        document.getElementById("menu-screen").style.display = "none";
+        document.getElementById("game-over-screen").style.display = "none";
+        document.getElementById("victory-screen").style.display = "none";
+        gameState = "playing";
+        
+        startBGM(); 
+        gameLoop();
+    }
+
+    function resetGame() {
+        document.getElementById("game-over-screen").style.display = "none";
+        document.getElementById("victory-screen").style.display = "none";
+        document.getElementById("menu-screen").style.display = "block";
+        gameState = "menu";
+    }
+
+    function spawnObject() {
+        if (level === 5 && bossDefeated) return;
+        let type = Math.random() < 0.5 ? "star" : "obstacle"; 
+        let yPosLevels = [groundY + 10, groundY - 60, groundY - 140];
+        let yPos = yPosLevels[Math.floor(Math.random() * yPosLevels.length)];
+        if (type === "obstacle") yPos = groundY + 10;
+        
+        objects.push({
+            x: 850, 
+            y: yPos,
+            type: type,
+            emoji: type === "star" ? "🌟" : (Math.random() > 0.5 ? "🪨" : "🪵")
+        });
+    }
+
+    function updatePlayer() {
+        // Only allow movement if actually playing
+        if (gameState === "playing") {
+            if (player.moveLeft && player.x > 30) player.x -= 4;
+            if (player.moveRight && player.x < 400) player.x += 4; 
+            
+            player.y += player.vy;
+            player.vy += 0.6; 
+            if (player.y >= groundY) {
+                player.y = groundY;
+                player.isJumping = false;
+                player.vy = 0;
+                player.jumpsLeft = 2; 
+            }
+        }
+        if (player.invincibleTimer > 0) {
+            player.invincibleTimer--;
+        }
+    }
+
+    function drawSideViewPlayer() {
+        let px = player.x;
+        let py = player.y;
+        let isDancing = (gameState === "transition");
+
+        ctx.save();
+        
+        // Blink if hurt (unless dancing)
+        if (player.invincibleTimer > 0 && !isDancing) {
+            ctx.globalAlpha = (Math.floor(player.invincibleTimer / 5) % 2 === 0) ? 0.3 : 0.8;
+        }
+
+        // --- VICTORY DANCE LOGIC ---
+        if (isDancing) {
+            // Bob up and down joyfully
+            py += Math.sin(frameCount * 0.3) * 12;
+            ctx.translate(px, py);
+            ctx.rotate(-Math.PI / 12); // Unicorn rears up on its back legs!
+        } else {
+            ctx.translate(px, py);
+        }
+
+        let trotSpeed = (player.isJumping || isDancing) ? 0 : frameCount * 0.3; 
+        let legSwing1 = Math.sin(trotSpeed) * 15;
+        let legSwing2 = Math.cos(trotSpeed) * 15;
+        
+        // Wave arm super fast if dancing!
+        let waveArm = isDancing ? (Math.sin(frameCount * 0.6) * 15 - 10) : Math.sin(frameCount * 0.2) * 5; 
+
+        ctx.lineWidth = 3;
+        ctx.lineJoin = "round";
+
+        // 1. BACK UNICORN LEGS & HOOVES
+        ctx.strokeStyle = "#bbb"; ctx.fillStyle = "#eee";
+        ctx.beginPath(); ctx.moveTo(-18, -8); ctx.lineTo(-18 + legSwing2, 5); ctx.lineTo(-18 + legSwing2*0.5, 18); ctx.stroke(); 
+        ctx.fillStyle = "hotpink"; ctx.fillRect(-18 + legSwing2*0.5 - 2, 18, 5, 4); 
+        
+        ctx.beginPath(); ctx.moveTo(12, -8); ctx.lineTo(12 + legSwing1, 5); ctx.lineTo(12 + legSwing1*0.5, 18); ctx.stroke(); 
+        ctx.fillStyle = "hotpink"; ctx.fillRect(12 + legSwing1*0.5 - 2, 18, 5, 4); 
+
+        // 2. UNICORN TAIL
+        ctx.fillStyle = "#ff99cc";
+        ctx.beginPath(); ctx.ellipse(-28, -20, 10, 5, Math.PI / 4 + (legSwing1 * 0.05), 0, Math.PI * 2); ctx.fill();
+
+        // 3. UNICORN BODY
+        ctx.fillStyle = "white";
+        ctx.strokeStyle = "#ddd";
+        ctx.beginPath(); ctx.ellipse(0, -15, 30, 15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // 4. PRINCESS RIDING LEGS 
+        ctx.strokeStyle = "#ffcc99"; 
+        ctx.fillStyle = pDress;
+        ctx.fillRect(-8, -10, 6, 20); 
+        ctx.strokeRect(-8, -10, 6, 20);
+
+        // 5. FRONT UNICORN LEGS & HOOVES
+        ctx.strokeStyle = "white"; ctx.fillStyle = "white";
+        // If dancing, lift front legs up!
+        let frontLegPose1 = isDancing ? -5 : legSwing1;
+        let frontLegPose2 = isDancing ? -5 : legSwing2;
+        let kneeBend = isDancing ? 0 : 0.5;
+
+        ctx.beginPath(); ctx.moveTo(-13, -8); ctx.lineTo(-13 + frontLegPose1, 7); ctx.lineTo(-13 + frontLegPose1*kneeBend, 21); ctx.stroke(); 
+        ctx.fillStyle = "hotpink"; ctx.fillRect(-13 + frontLegPose1*kneeBend - 2, 21, 5, 4); 
+
+        ctx.beginPath(); ctx.moveTo(17, -8); ctx.lineTo(17 + frontLegPose2, 7); ctx.lineTo(17 + frontLegPose2*kneeBend, 21); ctx.stroke(); 
+        ctx.fillStyle = "hotpink"; ctx.fillRect(17 + frontLegPose2*kneeBend - 2, 21, 5, 4); 
+
+        // 6. THICK RAINBOW MANE (Drawn before head so it sits perfectly behind it)
+        const rainbowColors = ["#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#0000FF", "#4B0082", "#9400D3"];
+        // Draw double layer to completely cover bald spots
+        for(let i=0; i<7; i++) {
+            ctx.fillStyle = rainbowColors[i];
+            ctx.beginPath(); 
+            ctx.arc(20 - i*1.5, -42 + i*4, 7.5, 0, Math.PI*2); 
+            ctx.fill();
+            // Second inner layer
+            ctx.beginPath(); 
+            ctx.arc(15 - i*1.5, -38 + i*4, 6, 0, Math.PI*2); 
+            ctx.fill();
+        }
+
+        // 7. UNICORN NECK & HEAD
+        ctx.fillStyle = "white"; ctx.strokeStyle = "#ddd";
+        ctx.beginPath(); ctx.ellipse(25, -30, 12, 18, Math.PI / 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        
+        // Adorable White Ear to cap off the mane!
+        ctx.beginPath(); ctx.moveTo(21, -41); ctx.lineTo(24, -50); ctx.lineTo(28, -42); ctx.fill(); ctx.stroke();
+
+        ctx.strokeStyle = "gold"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(18, -25); ctx.lineTo(0, -40); ctx.stroke(); // Reins
+
+        // Anime Eye
+        ctx.fillStyle = "black";
+        // Eye closes to a happy little arch when dancing!
+        if (isDancing) {
+            ctx.beginPath(); ctx.arc(28, -35, 3.5, Math.PI, 0, false); ctx.stroke(); 
+        } else {
+            ctx.beginPath(); ctx.arc(28, -35, 3.5, 0, Math.PI * 2); ctx.fill(); 
+            ctx.fillStyle = "white";
+            ctx.beginPath(); ctx.arc(29, -36, 1.2, 0, Math.PI * 2); ctx.fill(); 
+        }
+        
+        // Rosy Cheek & Snout
+        ctx.fillStyle = "rgba(255, 105, 180, 0.6)";
+        ctx.beginPath(); ctx.arc(25, -31, 3, 0, Math.PI * 2); ctx.fill(); 
+        ctx.fillStyle = "pink";
+        ctx.beginPath(); ctx.arc(36, -26, 3, 0, Math.PI * 2); ctx.fill(); 
+
+        ctx.fillStyle = "gold";
+        ctx.beginPath(); ctx.moveTo(28, -42); ctx.lineTo(34, -40); ctx.lineTo(45, -55); ctx.fill(); // Horn
+
+        // 8. PRINCESS
+        ctx.translate(-5, -35); 
+        
+        let wingFlap = (player.isJumping || isDancing) ? waveArm * 2 : Math.sin(frameCount * 0.5) * 5; 
+        ctx.fillStyle = pWings;
+        ctx.strokeStyle = "#999"; 
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(-14, -8 + wingFlap, 14, 7, Math.PI / -4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(-12, 2 + (wingFlap*0.5), 9, 5, Math.PI / -4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Front Arm & Magic Wand
+        let handX = 10 + legSwing2*0.2;
+        let handY = -5 + waveArm;
+        
+        ctx.strokeStyle = "#ffcc99"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(5, -10); ctx.lineTo(handX, handY); ctx.stroke(); 
+        
+        ctx.strokeStyle = "gold"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(handX, handY); ctx.lineTo(handX + 10, handY - 12); ctx.stroke(); 
+        ctx.font = "12px Arial";
+        ctx.fillText("⭐", handX + 10, handY - 10); 
+
+        // Back Arm
+        ctx.strokeStyle = "#cca07a";
+        ctx.beginPath(); ctx.moveTo(-5, -10); ctx.lineTo(5, -5); ctx.stroke();
+
+        ctx.fillStyle = pDress;
+        ctx.strokeStyle = "black"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-10, 10); ctx.lineTo(10, 10); ctx.lineTo(6, -15); ctx.lineTo(-6, -15); ctx.closePath(); ctx.fill(); ctx.stroke();
+        
+        ctx.fillStyle = "#ffcc99"; 
+        ctx.strokeStyle = "#cca07a"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(0, -20, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        
+        ctx.fillStyle = "black";
+        // Happy arch eye for princess when dancing too!
+        if (isDancing) {
+            ctx.beginPath(); ctx.arc(3, -22, 1.5, Math.PI, 0, false); ctx.stroke(); 
+        } else {
+            ctx.beginPath(); ctx.arc(3, -22, 1.5, 0, Math.PI * 2); ctx.fill(); 
+        }
+        ctx.fillStyle = "red";
+        ctx.beginPath(); ctx.arc(4, -18, 2, 0, Math.PI, false); ctx.stroke(); 
+
+        ctx.fillStyle = pHair; 
+        ctx.beginPath(); ctx.arc(0, -20, 9, Math.PI/2, Math.PI*1.5); ctx.fill(); 
+        ctx.beginPath(); ctx.ellipse(-14, -20 + (legSwing1*0.1), 12, 6, Math.PI / 10, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = "gold";
+        ctx.strokeStyle = "#b8860b"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-6, -26); ctx.lineTo(-8, -34); ctx.lineTo(-2, -30); ctx.lineTo(0, -36); ctx.lineTo(2, -30); ctx.lineTo(6, -34); ctx.lineTo(6, -26); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        ctx.restore(); 
+
+        ctx.font = "bold 14px Comic Sans MS";
+        ctx.textAlign = "center";
+        ctx.fillStyle = pDress; 
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 4;
+        ctx.strokeText(princessName, px, py - 110); // Moved name slightly higher to accommodate rearing up
+        ctx.fillText(princessName, px, py - 110);
+    }
+
+    function updateAndDrawObjects() {
+        for (let i = 0; i < objects.length; i++) {
+            let obj = objects[i];
+            obj.x -= gameSpeed; 
+
+            ctx.font = "35px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText(obj.emoji, obj.x, obj.y);
+
+            // Turn off collision damage while dancing!
+            if (gameState === "playing") {
+                if (Math.abs(player.x - obj.x) < 40 && Math.abs((player.y - 30) - (obj.y - 15)) < 45) {
+                    if (obj.type === "star") {
+                        playDing(); 
+                        starsCollected++;
+                        objects.splice(i, 1);
+                        i--;
+                        checkLevelUp();
+                    } else if (obj.type === "obstacle") {
+                        if (player.invincibleTimer === 0) { 
+                            player.lives--;
+                            player.invincibleTimer = 60; 
+                            
+                            objects.splice(i, 1);
+                            i--;
+
+                            if (player.lives <= 0) {
+                                gameOver();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        objects = objects.filter(obj => obj.x > -50);
+    }
+
+    function checkLevelUp() {
+        if (starsCollected >= 20) {
+            if (level < 5) {
+                // Trigger 5 Second Break & Dance!
+                gameState = "transition";
+                transitionTimer = 300; // 60 frames * 5 seconds = 300
+                player.lives += 5;     // +5 Lives Reward!
+                player.y = groundY;    // Force to ground for the dance
+                player.isJumping = false;
+                
+            } else if (level === 5 && !bossDefeated) {
+                bossDefeated = true;
+                player.lives += 5; // Reward for beating boss
+                objects = []; 
+                crystal = { x: 850, y: groundY - 140 };
+            }
+        }
+    }
+
+    function updateAndDrawCrystal() {
+        if (bossDefeated && crystal) {
+            if (crystal.x > 350) {
+                crystal.x -= 2;
+            }
+            crystal.y = groundY - 140 + Math.sin(frameCount * 0.1) * 15; 
+
+            ctx.font = "50px Arial";
+            ctx.textAlign = "center";
+            
+            ctx.shadowColor = "cyan";
+            ctx.shadowBlur = 20;
+            ctx.fillText("💎", crystal.x, crystal.y);
+            ctx.shadowBlur = 0; 
+
+            if (Math.abs(player.x - crystal.x) < 50 && Math.abs((player.y - 30) - (crystal.y - 15)) < 50) {
+                victory();
+                crystal = null;
+            }
+        }
+    }
+
+    function drawUI() {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.fillRect(0, 0, 800, 40);
+        
+        ctx.fillStyle = "#ff66b2";
+        ctx.font = "bold 20px Comic Sans MS";
+        
+        ctx.textAlign = "left";
+        ctx.fillText(`Level: ${level}`, 20, 28);
+        
+        ctx.textAlign = "center";
+        let hearts = "";
+        for(let i=0; i<player.lives; i++) hearts += "❤️ ";
+        ctx.fillText(hearts, 400, 28);
+
+        ctx.textAlign = "right";
+        ctx.fillText(`Stars: ${starsCollected} / 20`, 780, 28);
+
+        // --- DRAW 5 SECOND BREAK POPUP ---
+        if (gameState === "transition") {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+            ctx.beginPath();
+            ctx.roundRect(200, 150, 400, 150, 20); // Nice rounded rectangle
+            ctx.fill();
+            
+            ctx.strokeStyle = "#ff66b2";
+            ctx.lineWidth = 5;
+            ctx.stroke();
+            
+            ctx.fillStyle = "#ff66b2";
+            ctx.font = "bold 30px Comic Sans MS";
+            ctx.textAlign = "center";
+            ctx.fillText(`Level ${level} Complete!`, 400, 195);
+            
+            ctx.font = "bold 22px Comic Sans MS";
+            ctx.fillText("+5 Extra Lives! ❤️", 400, 235);
+            
+            // Convert frames to seconds (Divide by 60)
+            let secondsLeft = Math.ceil(transitionTimer / 60);
+            ctx.fillStyle = "#555";
+            ctx.fillText(`Next level in ${secondsLeft}...`, 400, 275);
+        }
+    }
+
+    function drawBoss() {
+        if (level === 5) {
+            let bossY = groundY - 40 + Math.sin(frameCount * 0.1) * 30; 
+
+            ctx.font = "80px Arial";
+            ctx.textAlign = "center";
+
+            if (!bossDefeated) {
+                ctx.fillText("👹", bossX, bossY);
+                
+                if (starsCollected > 0 && starsCollected < 20 && frameCount % 20 < 10) {
+                     ctx.strokeStyle = pDress; 
+                     ctx.lineWidth = 5;
+                     ctx.beginPath();
+                     ctx.moveTo(player.x + 15, player.y - 45); 
+                     ctx.lineTo(bossX, bossY - 30);
+                     ctx.stroke();
+                }
+            } else {
+                ctx.fillText("💨", bossX, bossY);
+            }
+        }
+    }
+
+    function drawBackgroundAndScenery() {
+        ctx.fillStyle = "white";
+        bgStars.forEach(star => {
+            star.alpha += star.twinkleSpeed; 
+            let baseBrightness = (level * 0.2); 
+            ctx.globalAlpha = Math.min(1, Math.abs(Math.sin(star.alpha)) * baseBrightness); 
+            ctx.beginPath();
+            ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.globalAlpha = 1.0; 
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        clouds.forEach(cloud => {
+            cloud.x -= cloud.speed; 
+            if (cloud.x < -150) {   
+                cloud.x = 900;
+                cloud.y = Math.random() * 150 + 40;
+            }
+            ctx.save();
+            ctx.translate(cloud.x, cloud.y);
+            ctx.scale(cloud.scale, cloud.scale);
+            ctx.beginPath();
+            ctx.arc(0, 0, 30, 0, Math.PI * 2);
+            ctx.arc(30, -15, 40, 0, Math.PI * 2);
+            ctx.arc(60, 0, 30, 0, Math.PI * 2);
+            ctx.arc(30, 15, 35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        let groundColor = level >= 3 ? "#228B22" : "#90EE90";
+        let grassColor = level >= 3 ? "#006400" : "#32CD32";
+
+        ctx.fillStyle = groundColor; 
+        ctx.fillRect(0, groundY + 10, 800, 100);
+        
+        ctx.strokeStyle = "#006400";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY + 10);
+        ctx.lineTo(800, groundY + 10);
+        ctx.stroke();
+
+        ctx.fillStyle = grassColor;
+        for (let i = 0; i < 800; i += 60) {
+            let scrollX = (i - (frameCount * gameSpeed) % 60);
+            ctx.fillRect(scrollX, groundY + 20, 10, 5);
+        }
+    }
+
+    function gameOver() {
+        bgmIsPlaying = false; 
+        gameState = "gameover";
+        document.getElementById("game-over-screen").style.display = "block";
+    }
+
+    function victory() {
+        bgmIsPlaying = false; 
+        gameState = "victory";
+        document.getElementById("victory-screen").style.display = "block";
+    }
+
+    function gameLoop() {
+        if (gameState !== "playing" && gameState !== "transition") return;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        drawBackgroundAndScenery();
+        drawBoss();
+        updateAndDrawObjects();
+        updateAndDrawCrystal(); 
+        updatePlayer();
+        drawSideViewPlayer(); 
+        drawUI();
+
+        // Manage Transition Countdown
+        if (gameState === "transition") {
+            transitionTimer--;
+            if (transitionTimer <= 0) {
+                // End break, level up, and resume playing!
+                level++;
+                starsCollected = 0;
+                gameSpeed += 1;
+                updateSky(); 
+                objects = []; // Clear away any remaining logs so you start fresh
+                gameState = "playing";
+            }
+        }
+
+        // Only spawn new objects if we are actually playing!
+        if (frameCount % (Math.max(30, 80 - level * 10)) === 0 && gameState === "playing") {
+            spawnObject();
+        }
+
+        frameCount++;
+        requestAnimationFrame(gameLoop);
+    }
+</script>
+
+</body>
+</html>
